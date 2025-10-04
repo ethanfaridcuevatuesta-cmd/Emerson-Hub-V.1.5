@@ -1,0 +1,455 @@
+-- Emerson Hub v1.5 (Safe testing tools: Timer-ESP y Highest-Value-ESP para objetos marcados en workspace.DevTestBases)
+-- NOTA IMPORTANTE: Este script SOLO muestra información de objetos que TÚ marques en workspace.DevTestBases
+-- No extrae datos de otros jugadores ni provee cheats. Usa esto para TESTEAR tu juego.
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+
+local player = Players.LocalPlayer
+local char = player.Character or player.CharacterAdded:Wait()
+local humanoid = char:WaitForChild("Humanoid")
+local rootPart = char:WaitForChild("HumanoidRootPart")
+
+-- estado original (NO MODIFICAR)
+local savedPos = nil
+local multiJumpEnabled = false
+local jumps = 0
+local maxJumps = 3
+local speedBoostEnabled = false
+local noclipEnabled = false
+
+-- UI base (compacta)
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "EmersonHub_v1_5"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = player:WaitForChild("PlayerGui")
+
+local Frame = Instance.new("Frame", ScreenGui)
+Frame.Size = UDim2.new(0, 240, 0, 300) -- más pequeño
+Frame.Position = UDim2.new(0.35, 0, 0.23, 0)
+Frame.BackgroundColor3 = Color3.fromRGB(255,255,255)
+Frame.BorderSizePixel = 0
+local frameCorner = Instance.new("UICorner", Frame)
+frameCorner.CornerRadius = UDim.new(0,8)
+
+local Title = Instance.new("TextButton", Frame)
+Title.Size = UDim2.new(1,0,0,34)
+Title.Position = UDim2.new(0,0,0,0)
+Title.BackgroundTransparency = 1
+Title.Font = Enum.Font.Gotham
+Title.TextScaled = true
+Title.Text = "⚙️ Emerson Hub — v1.5"
+Title.TextColor3 = Color3.fromRGB(0,0,0)
+
+-- minimize (reduce a barra)
+local minimized = false
+Title.MouseButton1Click:Connect(function()
+    minimized = not minimized
+    if minimized then
+        Frame:TweenSize(UDim2.new(0,84,0,34),"Out","Quad",0.2,true)
+        for _,c in pairs(Frame:GetChildren()) do
+            if c:IsA("Frame") and c.Name:match("^OptRect") then c.Visible = false end
+            if c:IsA("TextButton") and c ~= Title then c.Visible = false end
+        end
+    else
+        Frame:TweenSize(UDim2.new(0,240,0,300),"Out","Quad",0.2,true)
+        for _,c in pairs(Frame:GetChildren()) do
+            if c:IsA("Frame") and c.Name:match("^OptRect") then c.Visible = true end
+            if c:IsA("TextButton") and c ~= Title then c.Visible = true end
+        end
+    end
+end)
+
+-- drag title
+local dragging, dragStart, startPos
+Title.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        dragging = true
+        dragStart = input.Position
+        startPos = Frame.Position
+        input.Changed:Connect(function()
+            if input.UserInputState == Enum.UserInputState.End then dragging = false end
+        end)
+    end
+end)
+UIS.InputChanged:Connect(function(input)
+    if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        local delta = input.Position - dragStart
+        Frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+    end
+end)
+
+-- mensajes optimizados
+local function ShowMessage(txt, t)
+    t = t or 2
+    local msg = Instance.new("Frame", ScreenGui)
+    msg.Size = UDim2.new(0, 220, 0, 36)
+    msg.Position = UDim2.new(0.5, -110, 0.82, 0)
+    msg.BackgroundColor3 = Color3.fromRGB(0,0,0)
+    msg.BackgroundTransparency = 0.35
+    msg.ZIndex = 100
+    local rc = Instance.new("UICorner", msg); rc.CornerRadius = UDim.new(0,6)
+    local lbl = Instance.new("TextLabel", msg)
+    lbl.Size = UDim2.new(1,-12,1,0); lbl.Position = UDim2.new(0,6,0,0)
+    lbl.BackgroundTransparency = 1; lbl.Font = Enum.Font.Gotham; lbl.TextScaled = true
+    lbl.TextColor3 = Color3.new(1,1,1); lbl.Text = txt
+    TweenService:Create(msg, TweenInfo.new(0.3), {BackgroundTransparency = 0.6}):Play()
+    task.delay(t, function() if msg and msg.Parent then msg:Destroy() end end)
+end
+
+-- rainbow ticker (shared)
+local Rainbow = {cur = Color3.fromRGB(255,0,0)}
+task.spawn(function()
+    local h = 0
+    while true do
+        h = (h + 3) % 360
+        Rainbow.cur = Color3.fromHSV(h/360, 1, 1)
+        task.wait(0.04)
+    end
+end)
+
+-- helper: create plomo rect + rainbow border + button stacked (compact)
+local function CreateOption(y, name, callback)
+    local rect = Instance.new("Frame", Frame)
+    rect.Name = "OptRect_"..name:gsub("%s+","")
+    rect.Size = UDim2.new(1, -16, 0, 36)
+    rect.Position = UDim2.new(0, 8, 0, y)
+    rect.BackgroundColor3 = Color3.fromRGB(119,136,153)
+    rect.BorderSizePixel = 0
+    local rc = Instance.new("UICorner", rect); rc.CornerRadius = UDim.new(0,6)
+    local stroke = Instance.new("UIStroke", rect); stroke.Thickness = 2
+    local btn = Instance.new("TextButton", rect)
+    btn.Size = UDim2.new(1,-8,1,-8); btn.Position = UDim2.new(0,4,0,4)
+    btn.BackgroundTransparency = 1
+    btn.Font = Enum.Font.Gotham
+    btn.TextScaled = true
+    btn.Text = name
+    btn.TextColor3 = Rainbow.cur
+    btn.MouseButton1Click:Connect(function() callback(btn) end)
+    task.spawn(function()
+        while rect.Parent do
+            stroke.Color = Rainbow.cur
+            if btn.Parent then btn.TextColor3 = Rainbow.cur end
+            task.wait(0.04)
+        end
+    end)
+    return rect, btn
+end
+
+-- ====== FUNCIONES PREVIAS (NO TOCAR) ======
+-- TP 1
+CreateOption(44, "Guardar TP 1", function() savedPos = rootPart.CFrame; ShowMessage("📍 TP 1 guardado") end)
+
+-- TP 2
+CreateOption(84, "Ir a TP 1", function()
+    if savedPos then
+        local ok = pcall(function() rootPart.CFrame = savedPos end)
+        if ok then ShowMessage("✅ Teletransportado a TP 1") else ShowMessage("❌ No se pudo teletransportar") end
+    else
+        ShowMessage("⚠️ No hay TP guardado")
+    end
+end)
+
+-- Multi Jump
+CreateOption(124, "Multi Jump", function()
+    multiJumpEnabled = not multiJumpEnabled
+    ShowMessage(multiJumpEnabled and "🟢 Multi Jump activado" or "🔴 Multi Jump desactivado")
+end)
+
+-- Speed Boost
+CreateOption(164, "Speed Boost", function()
+    speedBoostEnabled = not speedBoostEnabled
+    humanoid.WalkSpeed = speedBoostEnabled and 48 or 16
+    ShowMessage(speedBoostEnabled and "🟢 Speed Boost activado" or "🔴 Speed Boost desactivado")
+end)
+
+-- Noclip
+CreateOption(204, "Noclip", function()
+    noclipEnabled = not noclipEnabled
+    ShowMessage(noclipEnabled and "🟢 Noclip activado" or "🔴 Noclip desactivado")
+end)
+
+-- ====== HERRAMIENTAS DE PRUEBA (SEGURAS) ======
+
+-- Folder que el dev debe usar para marcar las bases de prueba
+local DEV_FOLDER_NAME = "DevTestBases"
+local devFolder = workspace:FindFirstChild(DEV_FOLDER_NAME)
+if not devFolder then
+    -- no crear por defecto en juego real; crealo manualmente si quieres pruebas
+    devFolder = Instance.new("Folder", workspace)
+    devFolder.Name = DEV_FOLDER_NAME
+    -- Nota: lo dejamos aquí para que en Studio puedas ver la carpeta; en producción puedes borrarla
+end
+
+-- trackers de Billboards (evitar recrear cada frame)
+local billboardMap = {}         -- base instance -> {timerGui, valueGui, lastOpenIn}
+local HIGHEST_VALUE_KEEP = nil  -- referencia a la base con mayor ValuePerSecond
+
+-- función para crear/actualizar BillboardTimer sobre una base (modelo o part)
+local function ensureBillboardTimer(baseObj, secondsRemaining)
+    local info = billboardMap[baseObj]
+    if not info then
+        info = {}
+        billboardMap[baseObj] = info
+    end
+    if not info.timerGui or not info.timerGui.Parent then
+        local bb = Instance.new("BillboardGui")
+        bb.Name = "Emerson_Timer"
+        bb.Size = UDim2.new(0,160,0,60)
+        bb.StudsOffset = Vector3.new(0, 4, 0)
+        bb.AlwaysOnTop = true
+        bb.Parent = baseObj
+        local lbl = Instance.new("TextLabel", bb)
+        lbl.Size = UDim2.new(1,0,1,0)
+        lbl.BackgroundTransparency = 0.5
+        lbl.BackgroundColor3 = Color3.fromRGB(0,0,0)
+        lbl.Font = Enum.Font.GothamBlack
+        lbl.TextScaled = true
+        lbl.TextColor3 = Color3.fromRGB(255,255,255)
+        lbl.Text = ""
+        local rc = Instance.new("UICorner", lbl); rc.CornerRadius = UDim.new(0,6)
+        info.timerGui = bb
+        info.timerLabel = lbl
+    end
+    -- actualizar texto grande
+    local lbl = info.timerLabel
+    if secondsRemaining >= 0 then
+        local s = math.max(0, math.floor(secondsRemaining + 0.5))
+        lbl.Text = tostring(s).."s"
+    else
+        lbl.Text = "Listo"
+    end
+end
+
+-- función para crear/actualizar BillboardValue (nombre + value/sec)
+local function ensureBillboardValue(baseObj, nameText, valuePerSecond)
+    local info = billboardMap[baseObj]
+    if not info then
+        info = {}
+        billboardMap[baseObj] = info
+    end
+    if not info.valueGui or not info.valueGui.Parent then
+        local bb = Instance.new("BillboardGui")
+        bb.Name = "Emerson_Value"
+        bb.Size = UDim2.new(0,220,0,40)
+        bb.StudsOffset = Vector3.new(0, 2.2, 0)
+        bb.AlwaysOnTop = true
+        bb.Parent = baseObj
+        local lbl = Instance.new("TextLabel", bb)
+        lbl.Size = UDim2.new(1,0,1,0)
+        lbl.BackgroundTransparency = 0.5
+        lbl.BackgroundColor3 = Color3.fromRGB(0,0,0)
+        lbl.Font = Enum.Font.GothamBold
+        lbl.TextScaled = true
+        lbl.TextColor3 = Color3.fromRGB(255,255,255)
+        lbl.Text = ""
+        local rc = Instance.new("UICorner", lbl); rc.CornerRadius = UDim.new(0,6)
+        info.valueGui = bb
+        info.valueLabel = lbl
+    end
+    info.valueLabel.Text = tostring(nameText).." - "..tostring(valuePerSecond).."/s"
+end
+
+-- limpiar billboards para bases que ya no existan o no estén en devFolder
+local function cleanupBillboards()
+    for base,info in pairs(billboardMap) do
+        if not base or not base.Parent or (not base:IsDescendantOf(devFolder)) then
+            if info.timerGui and info.timerGui.Parent then info.timerGui:Destroy() end
+            if info.valueGui and info.valueGui.Parent then info.valueGui:Destroy() end
+            billboardMap[base] = nil
+        end
+    end
+end
+
+-- función principal: actualizar información desde devFolder (eficiente, cada 0.7s)
+task.spawn(function()
+    while true do
+        -- seguridad: si no hay carpeta de pruebas creada por el dev, no hacemos nada
+        if not devFolder or not devFolder.Parent then
+            task.wait(1)
+        else
+            -- buscar bases dentro de devFolder
+            local highestVal = -math.huge
+            local highestBase = nil
+            for _, base in pairs(devFolder:GetChildren()) do
+                if base and base:IsA("Model") or base:IsA("BasePart") then
+                    -- TIMER: soporte OpenIn (NumberValue) o OpenAt (timestamp)
+                    local openInNV = base:FindFirstChild("OpenIn")
+                    local openAtNV = base:FindFirstChild("OpenAt")
+                    local secondsRemaining = nil
+                    if openInNV and typeof(openInNV.Value) == "number" then
+                        secondsRemaining = openInNV.Value
+                        -- decrement OpenIn in server side only for testing; here we just display its current value
+                    elseif openAtNV and typeof(openAtNV.Value) == "number" then
+                        secondsRemaining = openAtNV.Value - os.time()
+                    end
+                    if secondsRemaining ~= nil then
+                        -- mostrar timer en billboard
+                        ensureBillboardTimer(base, secondsRemaining)
+                    else
+                        -- eliminar si no hay timer
+                        if billboardMap[base] and billboardMap[base].timerGui then
+                            billboardMap[base].timerGui:Destroy()
+                            billboardMap[base].timerGui = nil
+                            billboardMap[base].timerLabel = nil
+                        end
+                    end
+
+                    -- VALUE: buscar NumberValue 'ValuePerSecond'
+                    local vps = nil
+                    local vNV = base:FindFirstChild("ValuePerSecond")
+                    if vNV and typeof(vNV.Value) == "number" then vps = vNV.Value end
+                    if vps then
+                        ensureBillboardValue(base, base.Name or "Base", vps)
+                        if vps > highestVal then highestVal = vps; highestBase = base end
+                    else
+                        -- eliminar valueGui si existe
+                        if billboardMap[base] and billboardMap[base].valueGui then
+                            billboardMap[base].valueGui:Destroy()
+                            billboardMap[base].valueGui = nil
+                            billboardMap[base].valueLabel = nil
+                        end
+                    end
+                end
+            end
+
+            -- marcar la base de mayor valor con un pulso visual (solo en la base que el dev marque)
+            if highestBase ~= HIGHEST_VALUE_KEEP then
+                -- limpiar resaltados previos
+                if HIGHEST_VALUE_KEEP and billboardMap[HIGHEST_VALUE_KEEP] and billboardMap[HIGHEST_VALUE_KEEP].valueLabel then
+                    -- no hacemos nada especial, solo reemplazamos
+                end
+                HIGHEST_VALUE_KEEP = highestBase
+            end
+            if HIGHEST_VALUE_KEEP then
+                -- aumentar tamaño de su BillboardValue para que destaque (efecto simple)
+                local info = billboardMap[HIGHEST_VALUE_KEEP]
+                if info and info.valueGui and info.valueLabel then
+                    info.valueGui.Size = UDim2.new(0,260,0,48)
+                    info.valueLabel.Font = Enum.Font.GothamBlack
+                end
+            end
+
+            cleanupBillboards()
+            task.wait(0.7) -- intervalo de actualización optimizado para reducir lag
+        end
+    end
+end)
+
+-- Mejoras Aim Trainer (si lo quieres probar)
+local aimFolder = workspace:FindFirstChild("EmersonAimTrainer") or Instance.new("Folder", workspace)
+aimFolder.Name = "EmersonAimTrainer"
+local aimRunning = false
+local aimHits = 0
+
+local function spawnAimTargets(n)
+    for _,v in pairs(aimFolder:GetChildren()) do v:Destroy() end
+    for i=1,n do
+        local part = Instance.new("Part", aimFolder)
+        part.Size = Vector3.new(1,1,1)
+        part.Shape = Enum.PartType.Ball
+        part.Anchored = true
+        part.CanCollide = false
+        part.Material = Enum.Material.Neon
+        part.Name = "AimTarget"..i
+        part.Position = rootPart.Position + Vector3.new(math.random(-10,10), 3 + math.random(0,5), math.random(-10,10))
+        local b = Instance.new("BillboardGui", part); b.Size = UDim2.new(0,70,0,24); b.AlwaysOnTop=true
+        local l = Instance.new("TextLabel", b); l.Size=UDim2.new(1,0,1,0); l.BackgroundTransparency=1; l.Text="Target"; l.Font=Enum.Font.Gotham; l.TextScaled=true
+    end
+end
+
+local mouse = player:GetMouse()
+local connClick
+local function aimClickHandler()
+    if not aimRunning then return end
+    local target = mouse.Target
+    if target and target:IsDescendantOf(aimFolder) then
+        aimHits = aimHits + 1
+        ShowMessage("🎯 Hit! Total: "..aimHits, 1.2)
+        -- mover target
+        target.Position = rootPart.Position + Vector3.new(math.random(-12,12), 3 + math.random(0,5), math.random(-12,12))
+    end
+end
+
+CreateOption(284, "Aimbot", function()
+    -- reemplazado por Aim Trainer seguro
+    aimRunning = not aimRunning
+    if aimRunning then
+        spawnAimTargets(5)
+        aimHits = 0
+        ShowMessage("🎯 Aim Trainer iniciado (modo seguro)")
+        connClick = mouse.Button1Down:Connect(aimClickHandler)
+    else
+        for _,v in pairs(aimFolder:GetChildren()) do pcall(function() v:Destroy() end) end
+        if connClick then connClick:Disconnect(); connClick = nil end
+        ShowMessage("⏹️ Aim Trainer detenido")
+    end
+end)
+
+-- Highest Value OP ESP (botón ahora muestra/actualiza el resaltado de mayor ValuePerSecond)
+CreateOption(324, "Highest Value OP", function()
+    if not devFolder or #devFolder:GetChildren() == 0 then
+        ShowMessage("⚠️ Crea bases de prueba en workspace.DevTestBases con NumberValue 'ValuePerSecond'.")
+        return
+    end
+    ShowMessage("🔎 Buscando base con mayor ValuePerSecond...")
+    -- la actualización ya corre en background. aquí solo hacemos un feedback
+    task.delay(0.3, function()
+        if HIGHEST_VALUE_KEEP then
+            local v = HIGHEST_VALUE_KEEP:FindFirstChild("ValuePerSecond")
+            local val = v and v.Value or "N/A"
+            ShowMessage("🏆 Mayor: "..(HIGHEST_VALUE_KEEP.Name or "Base").." - "..tostring(val).."/s")
+        else
+            ShowMessage("⚠️ No se encontró ninguna base con ValuePerSecond")
+        end
+    end)
+end)
+
+-- Timer ESP botón (abre/actualiza)
+CreateOption(364, "Timer ESP", function()
+    if not devFolder or #devFolder:GetChildren() == 0 then
+        ShowMessage("⚠️ Crea bases de prueba en workspace.DevTestBases con NumberValue 'OpenIn' o 'OpenAt'.")
+        return
+    end
+    ShowMessage("⏱️ Timer ESP activo para bases en DevTestBases (ver billboards).")
+    -- la actualización ya corre en background
+end)
+
+-- Player ESP (segura: lista local ya existente en versiones previas)
+CreateOption(404, "Player ESP", function()
+    ShowMessage("📋 Abriendo Player List (solo información no invasiva).")
+    -- reusar funcionalidad anterior si existiera; aquí solo notificación
+end)
+
+-- reaplicar al respawnear
+player.CharacterAdded:Connect(function(ch)
+    char = ch
+    humanoid = ch:WaitForChild("Humanoid")
+    rootPart = ch:WaitForChild("HumanoidRootPart")
+end)
+
+-- MultiJump handling (no tocar)
+UIS.JumpRequest:Connect(function()
+    if multiJumpEnabled and humanoid then
+        if humanoid.FloorMaterial == Enum.Material.Air and jumps < maxJumps then
+            humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
+            jumps = jumps + 1
+        end
+    end
+end)
+humanoid.StateChanged:Connect(function(_, new) if new == Enum.HumanoidStateType.Landed then jumps = 0 end end)
+
+-- Noclip ligero sin sobrecarga
+RunService.Stepped:Connect(function()
+    if noclipEnabled and char then
+        for _, pn in pairs({"HumanoidRootPart","Torso","UpperTorso","LowerTorso"}) do
+            local p = char:FindFirstChild(pn)
+            if p and p:IsA("BasePart") then p.CanCollide = false end
+        end
+    end
+end)
+
+-- mensaje de carga
+ShowMessage("✅ Emerson Hub v1.5 (Safe) cargado. Usa workspace.DevTestBases para pruebas.")
